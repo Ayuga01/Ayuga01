@@ -1,5 +1,5 @@
 # 💫 About Me:
-I’m a Mechanical Engineering student with a minor in AI/ML, actively transitioning into the tech space with a focus on building real-world intelligent systems. I’m not just learning concepts — I build projects that solve problems.<br>
+I’m an Engineering student with a minor in AI/ML, actively transitioning into the tech space with a focus on building real-world intelligent systems. I’m not just learning concepts — I build projects that solve problems.<br>
 🔭 I’m currently working on Mutli-Agent-Reserach-System<br>🤝 I’m actively working to improve my skills<br>🌱 I’m currently learning Generative AI<br>
 
 
