@@ -72,7 +72,7 @@ def svg(name, theme, h, title, body, css="", w=W):
         f'role="img"><title>{title}</title><style>{css}</style>{"".join(body)}</svg>\n')
 
 
-# ---------- banner: greedy search on a proximity graph ----------
+# ---------- greedy search on a proximity graph (used by the hero) ----------
 def build_graph(rng, box, n, gap):
     x0, y0, x1, y1 = box
     pts = []
@@ -118,51 +118,6 @@ def find_routes(pts, adj, box):
             if len(routes) == 3:
                 return routes
     raise SystemExit("no routes found; change the seed")
-
-
-def banner(theme):
-    h, ink, bg = 320, "#1c0d06", "#ff6a30"
-    box = (452, 26, 814, 294)
-    LEAD = 2.6  # start mid-loop so the first frame already shows a finished search
-    pts, edges = build_graph(random.Random(11), box, 74, 27)
-    adj = {i: set() for i in range(len(pts))}
-    for a, b in edges:
-        adj[a].add(b)
-        adj[b].add(a)
-    b = [f'<rect width="{W}" height="{h}" rx="14" fill="{bg}"/>']
-    d = "".join(f"M{pts[i][0]:.1f} {pts[i][1]:.1f}L{pts[j][0]:.1f} {pts[j][1]:.1f}" for i, j in sorted(edges))
-    b.append(f'<path d="{d}" stroke="{ink}" stroke-opacity=".32" stroke-width="1.4" fill="none"/>')
-    b += [f'<circle cx="{x:.1f}" cy="{y:.1f}" r="4.6" fill="{ink}"/>' for x, y in pts]
-    for n, (q, path) in enumerate(find_routes(pts, adj, box)):
-        delay, off = f"animation-delay:{n * 4 - LEAD}s", "" if n == 0 else ' opacity="0"'
-        d = "M" + "L".join(f"{pts[i][0]:.1f} {pts[i][1]:.1f}" for i in path)
-        ex, ey = pts[path[-1]]
-        b.append(f'<g class="run" style="{delay}"{off}>')
-        b.append(f'<path class="route" style="{delay}" pathLength="1" d="{d}" fill="none" stroke="#fff" '
-                 'stroke-width="4.5" stroke-linejoin="round" stroke-linecap="round"/>')
-        for s, i in enumerate(path):
-            t = n * 4 - LEAD + 0.5 + 1.7 * s / (len(path) - 1)
-            b.append(f'<circle class="hop" style="animation-delay:{t:.2f}s" cx="{pts[i][0]:.1f}" '
-                     f'cy="{pts[i][1]:.1f}" r="6.4" fill="#fff"/>')
-        b.append(f'<circle class="found" style="{delay}" cx="{ex:.1f}" cy="{ey:.1f}" r="12" fill="none" '
-                 'stroke="#fff" stroke-width="3"/>')
-        b.append(f'<path d="M{q[0]-7:.1f} {q[1]:.1f}h14M{q[0]:.1f} {q[1]-7:.1f}v14" stroke="{ink}" '
-                 'stroke-width="4" stroke-linecap="round"/></g>')
-    b.append(text(36, 112, "Ayush", 104, ink, "display"))
-    b.append(text(36, 202, "Gupta", 104, ink, "display"))
-    b.append(text(40, 260, "AI engineer working on LLM", 26, ink, "bold"))
-    b.append(text(40, 291, "evaluation, agents and search", 26, ink, "bold"))
-    css = """
-.run{animation:run 12s linear infinite both}
-.route{stroke-dasharray:1;animation:route 12s linear infinite both}
-.hop{animation:hop 12s linear infinite both}
-.found{transform-box:fill-box;transform-origin:center;animation:found 12s linear infinite both}
-@keyframes run{0%{opacity:0}2%{opacity:1}30%{opacity:1}33%,100%{opacity:0}}
-@keyframes route{0%,4.2%{stroke-dashoffset:1}18.4%,100%{stroke-dashoffset:0}}
-@keyframes hop{0%{opacity:0}1%,27%{opacity:1}28%,100%{opacity:0}}
-@keyframes found{0%,18.4%{opacity:0;transform:scale(.3)}21%,100%{opacity:1;transform:scale(1)}}
-"""
-    svg("banner", theme, h, "Ayush Gupta, AI engineer working on LLM evaluation, agents and search", b, css)
 
 
 # ---------- buttons ----------
@@ -311,9 +266,282 @@ def ragcipe(theme):
     svg("ragcipe", theme, h, "Ragcipe example: ingredients found in a photo, then keyword and vector rankings combined", b, css)
 
 
+# ---------- hero: two meshed gears come apart and become a search graph ----------
+def gear(cx, cy, r, teeth, tooth_at):
+    pitch, pts = 2 * math.pi / teeth, []
+    for i in range(teeth):
+        for off, rr in ((-.30, r - 13), (-.14, r + 11), (.14, r + 11), (.30, r - 13)):
+            a = tooth_at + (i + off) * pitch
+            pts.append((cx + rr * math.cos(a), cy + rr * math.sin(a)))
+    return pts
+
+
+def match(src, dst, rng):
+    """Pair each gear corner with a graph point, keeping the total flight short."""
+    order = list(range(len(dst)))
+    cost = lambda i, j: math.dist(src[i], dst[j]) ** 2
+    for _ in range(60000):
+        a, b = rng.randrange(len(src)), rng.randrange(len(src))
+        if cost(a, order[b]) + cost(b, order[a]) < cost(a, order[a]) + cost(b, order[b]):
+            order[a], order[b] = order[b], order[a]
+    return order
+
+
+def banner(theme):
+    h, ink, bg, box = 380, "#1c0d06", "#ff6a30", (464, 32, 812, 348)
+    # 12 and 8 teeth, so the small gear turns 1.5 times as fast the other way.
+    ca, cb, ang = (570, 145), (570 + 175 * math.cos(.7), 145 + 175 * math.sin(.7)), .7
+    ga = gear(*ca, 105, 12, ang)
+    gb = gear(*cb, 70, 8, ang + math.pi + math.pi / 8)
+    corners = ga + gb
+    pts, edges = build_graph(random.Random(3), box, len(corners), 27)
+    adj = {i: set() for i in range(len(pts))}
+    for a, c in edges:
+        adj[a].add(c)
+        adj[c].add(a)
+    order = match(corners, pts, random.Random(1))
+    b = [f'<rect width="{W}" height="{h}" rx="14" fill="{bg}"/>']
+    d = "".join(f"M{pts[i][0]:.1f} {pts[i][1]:.1f}L{pts[j][0]:.1f} {pts[j][1]:.1f}" for i, j in sorted(edges))
+    b.append(f'<path class="edges" d="{d}" stroke="{ink}" stroke-opacity=".34" stroke-width="1.4" fill="none"/>')
+    for n, (q, path) in enumerate(find_routes(pts, adj, box)[:2]):
+        d = "M" + "L".join(f"{pts[i][0]:.1f} {pts[i][1]:.1f}" for i in path)
+        ex, ey = pts[path[-1]]
+        b.append(f'<g class="run{n}" opacity="{1 - n}"><path class="route{n}" pathLength="1" d="{d}" fill="none" stroke="#fff" '
+                 'stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/>'
+                 f'<circle class="found{n}" cx="{ex:.1f}" cy="{ey:.1f}" r="13" fill="none" stroke="#fff" stroke-width="3.5"/>'
+                 f'<path d="M{q[0]-7:.1f} {q[1]:.1f}h14M{q[0]:.1f} {q[1]-7:.1f}v14" stroke="{ink}" stroke-width="4" stroke-linecap="round"/></g>')
+    for k, (c, r, ps, hub) in enumerate(((ca, 105, ga, 60), (cb, 70, gb, 34))):
+        spin = f'class="spin{k}" style="transform-origin:{c[0]:.1f}px {c[1]:.1f}px"'
+        d = "M" + "L".join(f"{x:.1f} {y:.1f}" for x, y in ps) + "Z"
+        d += f"M{c[0]+hub:.1f} {c[1]:.1f}a{hub} {hub} 0 1 0 -{2*hub} 0a{hub} {hub} 0 1 0 {2*hub} 0Z"
+        spokes = "".join(f"M{c[0]:.1f} {c[1]:.1f}L{c[0]+(hub+4)*math.cos(a):.1f} {c[1]+(hub+4)*math.sin(a):.1f}"
+                         for a in (ang + n * math.pi / 2 for n in range(4)))
+        b.append(f'<g class="body" opacity="0"><g {spin}><path d="{d}" fill="{ink}" fill-rule="evenodd"/>'
+                 f'<path d="{spokes}" stroke="{ink}" stroke-width="{12 if k == 0 else 9}"/>'
+                 f'<circle cx="{c[0]:.1f}" cy="{c[1]:.1f}" r="{hub*.34:.1f}" fill="{ink}"/></g></g>')
+        b.append(f"<g {spin}>")
+        for n, (x, y) in enumerate(ps):
+            i = order[n + (0 if k == 0 else len(ga))]
+            b.append(f'<circle class="d d{n % 3}" style="--x:{x-pts[i][0]:.1f}px;--y:{y-pts[i][1]:.1f}px" '
+                     f'cx="{pts[i][0]:.1f}" cy="{pts[i][1]:.1f}" r="4.8" fill="{ink}"/>')
+        b.append("</g>")
+    # name: letters rise into place once
+    b.append('<clipPath id="r0"><path d="M0 34h460v122h-460z"/></clipPath><clipPath id="r1"><path d="M0 150h460v100h-460z"/></clipPath>')
+    n = 0
+    for row, (word, y) in enumerate((("Ayush", 128), ("Gupta", 222))):
+        glyphs, _ = shape(word, 106, "display")
+        b.append(f'<g clip-path="url(#r{row})">')
+        for ch, (_, gx) in zip(word, glyphs):
+            b.append(text(36 + gx, y, ch, 106, ink, "display", extra=f'class="up" style="animation-delay:{n*.06:.2f}s"'))
+            n += 1
+        b.append("</g>")
+    b.append(text(40, 292, "Mechanical engineer by degree,", 27, ink, "bold", extra='class="t0"'))
+    b.append(text(40, 326, "AI engineer by choice.", 27, ink, "bold", extra='class="t1"'))
+    L = "14s infinite both"
+    css = f"""
+.up{{animation:up .8s cubic-bezier(.2,.9,.25,1) both}}@keyframes up{{from{{transform:translateY(125px)}}}}
+.spin0{{animation:s0 {L} cubic-bezier(.45,0,.55,1)}}.spin1{{animation:s1 {L} cubic-bezier(.45,0,.55,1)}}
+@keyframes s0{{0%{{transform:rotate(-120deg)}}32%,100%{{transform:rotate(0)}}}}
+@keyframes s1{{0%{{transform:rotate(180deg)}}32%,100%{{transform:rotate(0)}}}}
+.body{{animation:body {L} linear}}@keyframes body{{0%,31.5%{{opacity:1}}35%,95.5%{{opacity:0}}99%,100%{{opacity:1}}}}
+.edges{{animation:ed {L} linear}}@keyframes ed{{0%,46%{{opacity:0}}51%,84%{{opacity:1}}87%,100%{{opacity:0}}}}
+.d0{{animation:d0 {L} cubic-bezier(.7,0,.2,1)}}.d1{{animation:d1 {L} cubic-bezier(.7,0,.2,1)}}.d2{{animation:d2 {L} cubic-bezier(.7,0,.2,1)}}
+.t0{{animation:t0 {L} linear}}.t1{{animation:t1 {L} linear}}
+@keyframes t0{{0%,33%{{opacity:1}}40%,88%{{opacity:.6}}95%,100%{{opacity:1}}}}
+@keyframes t1{{0%,33%{{opacity:.6}}40%,88%{{opacity:1}}95%,100%{{opacity:.6}}}}
+"""
+    away, home = "transform:translate(var(--x),var(--y))", "transform:none;opacity:1"
+    for i, o in enumerate((0, 1.4, 2.8)):
+        css += f"@keyframes d{i}{{0%,31.4%{{{away};opacity:0}}31.5%,{32+o}%{{{away};opacity:1}}{42+o}%,{86+o}%{{{home}}}{95+o/2}%,98.9%{{{away};opacity:1}}99%,100%{{{away};opacity:0}}}}"
+    for i, s in enumerate((51, 68.5)):
+        css += (f".run{i}{{animation:run{i} {L} linear}}.route{i}{{stroke-dasharray:1;animation:route{i} {L} linear}}"
+                f".found{i}{{transform-box:fill-box;transform-origin:center;animation:found{i} {L} linear}}"
+                f"@keyframes run{i}{{0%,{s}%{{opacity:0}}{s+1}%,{s+14.5}%{{opacity:1}}{s+16.5}%,100%{{opacity:0}}}}"
+                f"@keyframes route{i}{{0%,{s+1}%{{stroke-dashoffset:1}}{s+9}%,100%{{stroke-dashoffset:0}}}}"
+                f"@keyframes found{i}{{0%,{s+9}%{{opacity:0;transform:scale(.2)}}{s+11}%,100%{{opacity:1;transform:none}}}}")
+    svg("banner", theme, h, "Ayush Gupta. Mechanical engineer by degree, AI engineer by choice.", b, css)
+
+
+# ---------- journey: a gear rolls through the years ----------
+def journey(theme):
+    t, h, mid, b = THEMES[theme], 320, 162, []
+    stops = [("2022", "Mechanical degree", "B.Tech at KNIT"),
+             ("2024", "First apps", "Weather app, expense tracker"),
+             ("2025", "First ML models", "and Amazon ML Summer School"),
+             ("Nov 2025", "Infosys Springboard", "Forecasting APIs, MCP server"),
+             ("Apr 2026", "Vector database", "from scratch, in C++"),
+             ("Jul 2026", "AirDawg Labs", "Testing what LLMs say")]
+    xs = [60 + 144 * i for i in range(6)]
+    d = f"M{xs[0]} {mid}" + "".join(
+        f"C{x+48} {mid+(48 if i % 2 == 0 else -48)} {x+96} {mid+(48 if i % 2 == 0 else -48)} {x+144} {mid}" for i, x in enumerate(xs[:-1]))
+    b.append(f'<path d="{d}" fill="none" stroke="{t["line"]}" stroke-width="5" stroke-linecap="round"/>')
+    b.append(f'<path class="go" d="{d}" pathLength="100" fill="none" stroke="{t["accent"]}" stroke-width="5" stroke-linecap="round"/>')
+    css = ".go{stroke-dasharray:100 200;animation:go 15s infinite both}"
+    # travel 1.4 s, rest 0.9 s
+    kd = kg = kr = ""
+    for i in range(6):
+        arrive, leave = (2.3 * i) / 15 * 100, (2.3 * i + .9) / 15 * 100
+        if i == 5:
+            leave = 97
+        ease = "animation-timing-function:cubic-bezier(.5,0,.3,1)"
+        kd += f"{arrive:.2f}%{{stroke-dashoffset:{100-20*i}}}{leave:.2f}%{{stroke-dashoffset:{100-20*i};{ease}}}"
+        kg += f"{arrive:.2f}%{{offset-distance:{20*i}%}}{leave:.2f}%{{offset-distance:{20*i}%;{ease}}}"
+        kr += f"{arrive:.2f}%{{transform:rotate({540*i}deg)}}{leave:.2f}%{{transform:rotate({540*i}deg);{ease}}}"
+        up = i % 2 == 0
+        date, title, sub = stops[i]
+        x, anchor = (0, "start") if i == 0 else (W, "end") if i == 5 else (xs[i], "middle")
+        y = 46 if up else 236
+        on = "" if i == 0 else f"0%,{arrive-.6:.1f}%{{transform:scale(0)}}{arrive+1:.1f}%{{transform:scale(1.35)}}{arrive+3:.1f}%,"
+        css += f"@keyframes p{i}{{{on}97%{{transform:scale(1)}}100%{{transform:scale({1 if i == 0 else 0})}}}}"
+        b.append(f'<path d="M{xs[i]} {mid + (-14 if up else 14)}V{y+58 if up else y-22}" stroke="{t["line"]}" stroke-width="2"/>')
+        b.append(f'<circle cx="{xs[i]}" cy="{mid}" r="10" fill="{t["base"]}"/>'
+                 f'<circle cx="{xs[i]}" cy="{mid}" r="10" fill="{t["accent"]}" style="transform-origin:{xs[i]}px {mid}px;animation:p{i} 15s infinite both"/>')
+        b.append(text(x, y, date, 18, t["mute"], anchor=anchor))
+        b.append(text(x, y + 25, title, 23, t["ink"], "bold", anchor))
+        b.append(text(x, y + 48, sub, 18, t["mute"], anchor=anchor))
+    css += f"@keyframes go{{{kd}100%{{stroke-dashoffset:100}}}}@keyframes mv{{{kg}100%{{offset-distance:0%}}}}@keyframes ro{{{kr}100%{{transform:rotate(0)}}}}"
+    css += "@keyframes bl{0%,95%{opacity:1}97%{opacity:0}99.9%{opacity:0}100%{opacity:1}}"
+    small = "M" + "L".join(f"{x:.1f} {y:.1f}" for x, y in gear_small())
+    b.append(f'<g style="offset-path:path(\'{d}\');offset-rotate:0deg;offset-distance:100%;animation:mv 15s infinite both,bl 15s linear infinite both">'
+             f'<g style="animation:ro 15s infinite both"><path d="{small}Z" fill="{t["ink"]}"/>'
+             f'<circle r="6" fill="{"#fff" if theme == "light" else "#0d1117"}"/></g></g>')
+    svg("journey", theme, h, "Timeline: " + "; ".join(f"{a} {x} {y}" for a, x, y in stops), b, css)
+
+
+def gear_small():
+    pts, pitch = [], 2 * math.pi / 9
+    for i in range(9):
+        for off, r in ((-.30, 15), (-.15, 24), (.15, 24), (.30, 15)):
+            pts.append((r * math.cos((i + off) * pitch), r * math.sin((i + off) * pitch)))
+    return pts
+
+
+# ---------- game ----------
+def game(theme):
+    t, h, b = THEMES[theme], 132, [f'<rect x="1" y="1" width="{W-2}" height="130" rx="14" fill="{THEMES[theme]["panel"]}" stroke="{THEMES[theme]["line"]}" stroke-width="1.5"/>']
+    b.append(text(28, 66, "Spot the", 42, t["ink"], "display"))
+    x = 28 + shape("Spot the ", 42, "display")[1]
+    for i, (ch, (_, gx)) in enumerate(zip("hallucination", shape("hallucination", 42, "display")[0])):
+        b.append(text(x + gx, 66, ch, 42, t["accent"], "display", extra=f'class="w" style="animation-delay:{-2.4 + i*.13:.2f}s"'))
+    b.append(text(29, 102, "Three claims about me. One is made up.", 22, t["mute"]))
+    for i, cx in enumerate((664, 726, 788)):
+        b.append(f'<g class="c" style="transform-origin:{cx}px 66px;animation-delay:{i*.35-3:.2f}s"><rect x="{cx-23}" y="32" width="46" height="66" rx="8" '
+                 f'fill="{("#ffd8c8", "#ff9a70", "#ff6a30")[i]}"/>' + text(cx, 80, "?", 42, "#1c0d06", "display", "middle") + "</g>")
+    css = (".w{animation:w 2.4s ease-in-out infinite both}@keyframes w{0%,60%,100%{transform:none}25%{transform:translateY(-9px) rotate(.6deg)}}"
+           ".c{animation:c 3s ease-in-out infinite both}@keyframes c{0%,50%,100%{transform:none}12%{transform:translateY(-10px) rotate(-7deg)}28%{transform:translateY(0) rotate(5deg)}}")
+    svg("game", theme, h, "Spot the hallucination. Three claims about me. One is made up.", b, css)
+    for name, label, col, icon in (("true", "True", ("#1a7f37", "#3fb950"), "M-8 0l6 7L9-7"), ("false", "Made up", ("#cf222e", "#f85149"), "M-7-7L7 7M7-7L-7 7")):
+        col = col[theme == "dark"]
+        w = round(shape(label, 27, "display")[1] + 84)
+        svg(f"verdict-{name}", theme, 60, label, [
+            f'<g class="s"><rect x="6" y="6" width="{w-12}" height="48" rx="8" fill="none" stroke="{col}" stroke-width="4"/>'
+            f'<g transform="translate(32 30)"><path class="k" pathLength="1" d="{icon}" fill="none" stroke="{col}" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></g>'
+            + text(54, 39.5, label, 27, col, "display") + "</g>"],
+            ".s{transform-box:fill-box;transform-origin:center;animation:s 5s infinite both}.k{stroke-dasharray:1;animation:k 5s infinite both}"
+            "@keyframes s{0%{transform:scale(.7) rotate(-7deg)}6%{transform:scale(1.02) rotate(.6deg)}10%,100%{transform:none}}"
+            "@keyframes k{0%,8%{stroke-dashoffset:1}18%,100%{stroke-dashoffset:0}}", w=w)
+
+
+# ---------- principles ----------
+def principles(theme):
+    t, h, b, cw = THEMES[theme], 226, [], 264
+    ink, acc, line, base = t["ink"], t["accent"], t["line"], t["base"]
+    for i, (l1, l2) in enumerate((("Split before", "you prompt"), ("Retrieve before", "you trust"), ("Measure before", "you ship"))):
+        x = i * 288
+        b.append(f'<rect x="{x+1}" y="1" width="{cw-2}" height="{h-2}" rx="14" fill="{t["panel"]}" stroke="{line}" stroke-width="1.5"/>')
+        b.append(text(x + 22, 176, l1, 27, ink, "bold") + text(x + 22, 206, l2, 27, ink, "bold"))
+    # split: one block becomes four
+    for n, (dx, dy) in enumerate(((-46, -23), (46, -23), (-46, 23), (46, 23))):
+        b.append(f'<rect class="sp" style="--x:{-dx*.62:.1f}px;--y:{-dy*.35:.1f}px" x="{132+dx-34}" y="{78+dy-16}" width="68" height="32" rx="5" fill="{acc if n == 0 else base}"/>')
+    # retrieve: a lens reads a page and lands on the line that supports the claim
+    b.append(f'<rect x="{288+72}" y="26" width="120" height="108" rx="8" fill="none" stroke="{base}" stroke-width="3"/>')
+    for n, w in enumerate((88, 70, 82, 60)):
+        b.append(f'<rect x="{288+88}" y="{44+n*21}" width="{w}" height="8" rx="4" fill="{base}"/>')
+    b.append(f'<rect class="hit" x="{288+88}" y="86" width="82" height="8" rx="4" fill="{acc}"/>')
+    b.append(f'<g class="lens"><circle cx="{288+150}" cy="90" r="23" fill="{acc}" fill-opacity=".14" stroke="{ink}" stroke-width="5"/>'
+             f'<path d="M{288+167} 107l18 18" stroke="{ink}" stroke-width="8" stroke-linecap="round"/></g>')
+    # measure: a gauge that has to pass its mark
+    gx, gy = 576 + 132, 122
+    b.append(f'<path d="M{gx-78} {gy}A78 78 0 0 1 {gx+78} {gy}" fill="none" stroke="{base}" stroke-width="13" stroke-linecap="round"/>')
+    b.append(f'<path class="ga" pathLength="1" d="M{gx-78} {gy}A78 78 0 0 1 {gx+78} {gy}" fill="none" stroke="{acc}" stroke-width="13" stroke-dasharray="1 2" stroke-dashoffset=".2"/>')
+    b.append(f'<path class="ne" style="transform-origin:{gx}px {gy}px;transform:rotate(144deg)" d="M{gx} {gy}h-58" stroke="{ink}" stroke-width="6" stroke-linecap="round"/><circle cx="{gx}" cy="{gy}" r="9" fill="{ink}"/>')
+    a = math.pi * .3
+    b.append(f'<path d="M{gx+64*math.cos(a):.1f} {gy-64*math.sin(a):.1f}L{gx+94*math.cos(a):.1f} {gy-94*math.sin(a):.1f}" stroke="{ink}" stroke-width="4"/>')
+    css = """
+.sp{animation:sp 4.5s cubic-bezier(.7,0,.2,1) infinite both}@keyframes sp{0%,14%{transform:translate(var(--x),var(--y))}36%,80%{transform:none}100%{transform:translate(var(--x),var(--y))}}
+.lens{animation:lens 6s cubic-bezier(.6,0,.3,1) infinite both}@keyframes lens{0%{transform:translate(-44px,-44px)}20%{transform:translate(8px,-42px)}40%{transform:translate(-40px,-20px)}58%,88%{transform:none}100%{transform:translate(-44px,-44px)}}
+.hit{animation:hit 6s linear infinite both}@keyframes hit{0%,56%{opacity:0}62%,90%{opacity:1}96%,100%{opacity:0}}
+.ne{animation:ne 5s cubic-bezier(.5,0,.3,1) infinite both}@keyframes ne{0%{transform:rotate(10deg)}22%,40%{transform:rotate(80deg)}62%,90%{transform:rotate(144deg)}100%{transform:rotate(10deg)}}
+.ga{animation:ga 5s cubic-bezier(.5,0,.3,1) infinite both}@keyframes ga{0%{stroke-dashoffset:.944}22%,40%{stroke-dashoffset:.556}62%,90%{stroke-dashoffset:.2}100%{stroke-dashoffset:.944}}
+"""
+    svg("principles", theme, h, "How I work: split before you prompt, retrieve before you trust, measure before you ship", b, css)
+
+
+# ---------- project cards ----------
+def cards(theme):
+    t, w, h = THEMES[theme], 272, 248
+    ink, acc, base = t["ink"], t["accent"], t["base"]
+
+    def card(name, title, lines, scene, css):
+        body = [f'<rect x="1" y="1" width="{w-2}" height="{h-2}" rx="14" fill="{t["panel"]}" stroke="{t["line"]}" stroke-width="1.5"/>', scene,
+                text(20, 176, title, 27, ink, "bold")]
+        body += [text(20, 202 + 22 * i, s, 18, t["mute"]) for i, s in enumerate(lines)]
+        svg(f"card-{name}", theme, h, f"{title}: {' '.join(lines)}", body, css, w=w)
+
+    # VectorDB: a query jumps to its nearest points
+    pts = [(48, 48), (86, 104), (112, 40), (134, 84), (176, 56), (168, 116), (214, 92), (228, 42), (60, 124)]
+    s = "".join(f'<circle cx="{x}" cy="{y}" r="7" fill="{base}"/>' for x, y in pts)
+    s += "".join(f'<path class="l" pathLength="1" d="M150 78L{x} {y}" stroke="{acc}" stroke-width="3.5"/><circle class="n" cx="{x}" cy="{y}" r="9" fill="{acc}"/>' for x, y in (pts[3], pts[4], pts[5]))
+    s += f'<circle class="r" cx="150" cy="78" r="46" fill="none" stroke="{acc}" stroke-width="3"/><path d="M142 78h16M150 70v16" stroke="{ink}" stroke-width="5" stroke-linecap="round"/>'
+    card("vectordb", "VectorDB", ("Finds similar things fast.", "Built from scratch in C++."), s,
+         ".r{transform-box:fill-box;transform-origin:center;animation:r 4s ease-out infinite both}@keyframes r{0%{transform:scale(.1);opacity:1}35%{transform:scale(1);opacity:1}60%,100%{transform:scale(1.15);opacity:0}}"
+         ".l{stroke-dasharray:1;animation:l 4s infinite both}@keyframes l{0%,20%{stroke-dashoffset:1;opacity:1}40%,85%{stroke-dashoffset:0;opacity:1}95%,100%{stroke-dashoffset:0;opacity:0}}"
+         ".n{animation:n 4s infinite both}@keyframes n{0%,34%{opacity:0}40%,85%{opacity:1}95%,100%{opacity:0}}")
+    # BlogAgent: four pens write at once
+    s, css = "", ""
+    for i, wd in enumerate((196, 168, 208, 150)):
+        y = 38 + i * 27
+        s += f'<rect x="32" y="{y}" width="208" height="11" rx="5.5" fill="{base}" fill-opacity=".4"/>'
+        s += f'<rect x="32" y="{y}" width="{wd}" height="11" rx="5.5" fill="{acc}" style="transform-origin:32px 0;animation:b{i} 5s infinite both"/>'
+        s += f'<circle cx="32" cy="{y+5.5}" r="9" fill="{ink}" style="animation:c{i} 5s infinite both"/>'
+        e = 42 + (7, 0, 12, 4)[i]
+        ease = "animation-timing-function:cubic-bezier(.4,0,.4,1)"
+        css += (f"@keyframes b{i}{{0%{{transform:scaleX(.04);{ease}}}{e}%,88%{{transform:none;opacity:1}}96%{{transform:none;opacity:0}}100%{{transform:scaleX(.04);opacity:0}}}}"
+                f"@keyframes c{i}{{0%{{transform:none;opacity:1;{ease}}}{e}%{{transform:translateX({wd}px);opacity:1}}{e+5}%,100%{{transform:translateX({wd}px);opacity:0}}}}")
+    card("blogagent", "BlogAgent", ("AI agents that research and", "write an article together."), s, css)
+    # Ragcipe: ingredients hop into a pan
+    s = ('<g class="h" style="animation-delay:-3s"><circle cx="92" cy="48" r="19" fill="#d63a2b"/><path d="M92 33l-9-5M92 33l9-6M92 33v-9" stroke="#3f7a35" stroke-width="4" stroke-linecap="round"/></g>'
+         '<g class="h" style="animation-delay:-2.75s"><ellipse cx="136" cy="46" rx="16" ry="21" fill="#fff6e6" stroke="#d9c7a6" stroke-width="2"/></g>'
+         '<g class="h" style="animation-delay:-2.5s"><path d="M166 62Q172 44 186 30l12 9Q190 54 172 66Q164 68 166 62z" fill="#f07f1f"/><path d="M192 34q2-9 9-12M193 34q8-5 14-3" stroke="#3f7a35" stroke-width="4" stroke-linecap="round" fill="none"/></g>')
+    s += f'<path d="M66 96h140v14q0 24-24 24h-92q-24 0-24-24z" fill="{ink}"/><path d="M204 106h48" stroke="{ink}" stroke-width="11" stroke-linecap="round"/><path d="M80 114h64" stroke="{acc}" stroke-width="6" stroke-linecap="round"/>'
+    card("ragcipe", "Ragcipe", ("Photo of your ingredients in,", "recipe out."), s,
+         ".h{animation:h 3s infinite both}@keyframes h{0%,30%,100%{transform:none}12%{transform:translateY(-12px)}55%{transform:translateY(-10px);animation-timing-function:ease-in}72%{transform:translateY(58px);opacity:1}73%{transform:translateY(58px);opacity:0}74%{transform:translateY(-30px);opacity:0}90%{transform:none;opacity:1}}")
+
+
+# ---------- toolbox ----------
+def toolbox(theme):
+    t, h, b, css = THEMES[theme], 124, [], ""
+    rows = [["Python", "C++", "SQL", "LangGraph", "LangChain", "MCP", "RAG", "OpenAI", "Gemini", "Hugging Face", "Ragas", "LangSmith"],
+            ["FastAPI", "Django", "PostgreSQL", "pgvector", "Supabase", "Pinecone", "ChromaDB", "Docker", "React", "TensorFlow", "Keras", "scikit-learn", "Linux", "Git"]]
+    b.append(f'<defs><linearGradient id="f"><stop offset="0" stop-color="#000"/><stop offset=".07" stop-color="#fff"/><stop offset=".93" stop-color="#fff"/><stop offset="1" stop-color="#000"/></linearGradient>'
+             f'<mask id="m" maskUnits="userSpaceOnUse" x="0" y="0" width="{W}" height="{h}"><rect width="{W}" height="{h}" fill="url(#f)"/></mask></defs><g mask="url(#m)">')
+    for r, names in enumerate(rows):
+        x, y, chips = 0, 4 + r * 62, ""
+        for i, n in enumerate(names):
+            w, hot = shape(n, 22, "bold")[1] + 40, (i + r) % 5 == 0
+            chips += (f'<rect x="{x+1:.1f}" y="{y}" width="{w:.1f}" height="50" rx="25" fill="{"#ff6a30" if hot else t["panel"]}" stroke="{"#ff6a30" if hot else t["line"]}" stroke-width="1.6"/>'
+                      + text(x + 1 + w / 2, y + 33, n, 22, "#1c0d06" if hot else t["ink"], "bold", "middle"))
+            x += w + 12
+        a, z = ("0", f"-{x:.1f}px") if r == 0 else (f"-{x:.1f}px", "0")
+        css += f"@keyframes r{r}{{from{{transform:translateX({a})}}to{{transform:translateX({z})}}}}"
+        b.append(f'<g style="animation:r{r} {x/42:.0f}s linear infinite"><g id="k{r}">{chips}</g><use href="#k{r}" x="{x:.1f}"/></g>')
+    b.append("</g>")
+    svg("toolbox", theme, h, "Tools: " + ", ".join(sum(rows, [])), b, css)
+
+
 if __name__ == "__main__":
     OUT.mkdir(exist_ok=True)
     for theme in THEMES:
-        for draw in (banner, buttons, results, vectordb, blogagent, ragcipe):
+        for draw in (banner, buttons, journey, game, principles, cards, toolbox, results, vectordb, blogagent, ragcipe):
             draw(theme)
     print(*(f"{p.stat().st_size // 1024:4d} KB  {p.name}" for p in sorted(OUT.glob("*.svg"))), sep="\n")
